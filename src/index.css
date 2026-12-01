@@ -141,6 +141,35 @@
   box-shadow: 0 14px 36px rgba(3, 14, 10, 0.5), inset 0 1px 0 rgba(255, 250, 232, 0.16);
 }
 
+/* HUD panels floating over the full-page 3D stage */
+.hud-surface {
+  /* No backdrop blur: re-blurring the live 3D canvas every frame costs more than the scene's lighting. */
+  background: linear-gradient(180deg, rgba(10, 34, 26, 0.88) 0%, rgba(6, 20, 16, 0.93) 100%);
+  border: 1px solid rgba(255, 224, 125, 0.3);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 250, 232, 0.12);
+}
+
+/* Text set directly on the 3D scene */
+.stage-caption {
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.85));
+}
+
+/* Shown on entering the immersive stage, then gone: no 2D UI stays on screen */
+.immersive-hint {
+  pointer-events: none;
+  animation: immersive-hint 4s ease-out forwards;
+}
+
+@keyframes immersive-hint {
+  0%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
 /* Festive Christmas Red-Gold-Green Trim Ribbon */
 .candy-ribbon-bar {
   background: repeating-linear-gradient(
@@ -191,6 +220,40 @@
   .stage-beam-left,
   .stage-beam-right,
   .christmas-flake {
+    animation: none;
+  }
+}
+
+/* Rubber stamp pressed onto a winner's card once the prize is handed over */
+@keyframes stamp-in {
+  0% {
+    transform: rotate(-12deg) scale(2.4);
+    opacity: 0;
+  }
+  60% {
+    transform: rotate(-12deg) scale(0.92);
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(-12deg) scale(1);
+  }
+}
+
+.claimed-stamp {
+  padding: 0.2rem 0.6rem;
+  border: 3px double #f87171;
+  border-radius: 0.5rem;
+  color: #f87171;
+  font-family: var(--font-display, inherit);
+  font-size: 1.05rem;
+  font-weight: 900;
+  letter-spacing: 0.18em;
+  transform: rotate(-12deg);
+  animation: stamp-in 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .claimed-stamp {
     animation: none;
   }
 }

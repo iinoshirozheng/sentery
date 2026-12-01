@@ -19,6 +19,8 @@ export interface Participant {
   ticketNo: string;
   name: string;
   department: string;
+  /** Did not show up: keeps their place on the list but is left out of every draw. */
+  absent?: boolean;
 }
 
 export interface WinnerRecord {
@@ -32,6 +34,8 @@ export interface WinnerRecord {
   participantName: string;
   department: string;
   drawnAt: string;
+  /** When the prize was handed over; absent until the winner has collected it. */
+  claimedAt?: string;
   mode: DrawMode;
 }
 

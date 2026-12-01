@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Download, RotateCcw } from 'lucide-react';
-import { EMBLEM_ASSETS } from '../data/seedData';
+import { Download, Gift, RotateCcw } from 'lucide-react';
+import { GingerbreadAvatar } from './GingerbreadAvatar';
 import { Prize, WinnerRecord } from '../types/lottery';
 import {
   exportWinnersToCsv,
@@ -11,12 +11,15 @@ interface WinnersHallProps {
   winners: WinnerRecord[];
   prizes: Prize[];
   onResetWinners: () => void;
+  /** Marks a prize as handed over, or takes the mark back. */
+  onToggleClaimed: (winnerId: string) => void;
 }
 
 export function WinnersHall({
   winners,
   prizes,
   onResetWinners,
+  onToggleClaimed,
 }: WinnersHallProps) {
   const [prizeFilter, setPrizeFilter] = useState<string>('all');
   const [confirmingReset, setConfirmingReset] = useState(false);
@@ -144,20 +147,13 @@ export function WinnersHall({
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {filteredWinners.map((record) => {
-            const emblem =
-              EMBLEM_ASSETS[record.prizeEmblem] || EMBLEM_ASSETS.grand;
             return (
               <article
                 key={record.id}
                 data-testid="winner-history-card"
-                className="gala-surface flex items-start gap-4 rounded-3xl p-5"
+                className="gala-surface relative flex items-start gap-4 rounded-3xl p-5"
               >
-                <img
-                  src={emblem.src}
-                  alt={emblem.alt}
-                  referrerPolicy="no-referrer"
-                  className="h-14 w-14 shrink-0 rounded-full border-2 border-[#FFE07D]/60 object-cover"
-                />
+                <GingerbreadAvatar className="h-14 w-14 shrink-0" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 text-xs font-bold text-[#FFE07D]">
                     <span>{record.prizeTier}</span>
@@ -176,6 +172,27 @@ export function WinnersHall({
                     {formatDrawTimestamp(record.drawnAt)}
                   </p>
                 </div>
+                {record.claimedAt ? (
+                  <button
+                    type="button"
+                    onClick={() => onToggleClaimed(record.id)}
+                    data-testid="claimed-stamp"
+                    title={`${formatDrawTimestamp(record.claimedAt)} 領獎 · 點擊可取消`}
+                    className="claimed-stamp absolute bottom-4 right-4 cursor-pointer"
+                  >
+                    已領獎
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onToggleClaimed(record.id)}
+                    data-testid="claim-button"
+                    className="absolute bottom-4 right-4 inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-b from-[#FFE27D] to-[#F59E0B] px-3 py-1.5 text-xs font-black text-[#2B1503] hover:brightness-110 whitespace-nowrap cursor-pointer"
+                  >
+                    <Gift className="h-3.5 w-3.5" aria-hidden="true" />
+                    領獎
+                  </button>
+                )}
               </article>
             );
           })}

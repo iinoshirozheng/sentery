@@ -12,9 +12,10 @@ import {
   parseBatchParticipants,
   pickRandomPrize,
   resolveBatchDrawCount,
+  uniqueByTicketNo,
   wheelPhysicsEase,
 } from './lotteryEngine';
-import { Participant, Prize } from '../types/lottery';
+import { Participant, Prize, WinnerRecord } from '../types/lottery';
 
 const samplePrizes: Prize[] = [
   {
@@ -126,22 +127,28 @@ test('drawWinnersFromPool respects quota, pool size, and returns unique winners'
   assert.equal(emptyPick.length, 0);
 });
 
-test('parseBatchParticipants handles 1, 2, and 3 column formats cleanly', () => {
+test('parseBatchParticipants requires an employee number on every line', () => {
   const raw = `
     王小明
-    李美華, 營運部
+    E-101, 李美華
     G-088, 周杰倫，音樂總監
-    
-    陳大文\t研發中心
+
+    E-102\t陳大文\t研發中心
+    E-101, 李美華, 營運部
   `;
-  const parsed = parseBatchParticipants(raw, 10, 'test');
-  assert.equal(parsed.length, 4);
-  assert.equal(parsed[0].ticketNo, 'VIP-011');
-  assert.equal(parsed[0].name, '王小明');
-  assert.equal(parsed[0].department, '盛典貴賓');
-  assert.equal(parsed[1].department, '營運部');
-  assert.equal(parsed[2].ticketNo, 'G-088');
-  assert.equal(parsed[3].department, '研發中心');
+  const { participants, skipped } = parseBatchParticipants(raw, 'test');
+  assert.deepEqual(skipped, ['王小明']);
+  assert.deepEqual(
+    participants.map((p) => [p.ticketNo, p.name, p.department]),
+    [
+      ['E-101', '李美華', '盛典貴賓'],
+      ['G-088', '周杰倫', '音樂總監'],
+      ['E-102', '陳大文', '研發中心'],
+      // The same employee number again is that person's second ticket.
+      ['E-101', '李美華', '營運部'],
+    ],
+  );
+  assert.equal(new Set(participants.map((p) => p.id)).size, 4);
 });
 
 test('exportWinnersToCsv prepends UTF-8 BOM and escapes commas and quotes', () => {
@@ -159,6 +166,10 @@ test('exportWinnersToCsv prepends UTF-8 BOM and escapes commas and quotes', () =
   assert.equal(csv.startsWith('\uFEFF'), true);
   assert.equal(csv.includes('"尊榮禮盒, ""限定版"""'), true);
   assert.equal(csv.includes('林宥辰'), true);
+  assert.equal(csv.includes('未領獎'), true);
+
+  const claimed = exportWinnersToCsv([{ ...winners[0], claimedAt: '2026-11-30T13:00:00.000Z' }]);
+  assert.equal(claimed.includes('未領獎'), false);
 });
 
 test('resolveBatchDrawCount defaults blank or invalid optional input to 20 and clamps valid integers', () => {
@@ -184,4 +195,57 @@ test('drawWinnersFromPool draws exactly 20 unique winners at once from a 48-gues
   assert.equal(picked.length, 20);
   const uniqueIds = new Set(picked.map((p) => p.id));
   assert.equal(uniqueIds.size, 20);
+});
+
+test('getEligibleParticipants leaves out guests marked absent, even with repeats allowed', () => {
+  const pool = samplePool.map((p, i) => (i === 1 ? { ...p, absent: true } : p));
+  assert.deepEqual(
+    getEligibleParticipants(pool, [], false).map((p) => p.id),
+    ['u1', 'u3']
+  );
+  assert.deepEqual(
+    getEligibleParticipants(pool, [], true).map((p) => p.id),
+    ['u1', 'u3']
+  );
+});
+
+test('holding several tickets raises the odds but shows and wins as one person', () => {
+  const ticket = (id: string, ticketNo: string): Participant => ({
+    id,
+    ticketNo,
+    name: ticketNo,
+    department: 'D',
+  });
+  const tickets = [
+    ticket('a1', 'A'),
+    ticket('b1', 'B'),
+    ticket('a2', 'A'),
+    ticket('a3', 'A'),
+    ticket('c1', 'C'),
+  ];
+
+  assert.deepEqual(uniqueByTicketNo(tickets).map((p) => p.id), ['a1', 'b1', 'c1']);
+
+  // Asking for more winners than there are people yields each person exactly once.
+  const all = drawWinnersFromPool(tickets, 5, 5);
+  assert.deepEqual(all.map((p) => p.id).sort(), ['a1', 'b1', 'c1']);
+
+  // Three of five tickets belong to A, so A is first out about 60% of the time.
+  let seed = 42;
+  const rng = () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+  let aWins = 0;
+  for (let i = 0; i < 4000; i++) {
+    if (drawWinnersFromPool(tickets, 1, 1, rng)[0].ticketNo === 'A') aWins++;
+  }
+  assert.ok(aWins > 2200 && aWins < 2600, `A won ${aWins} of 4000`);
+
+  // Once A has won, every one of A's tickets leaves the pool.
+  const winners = [{ participantId: 'a1', ticketNo: 'A' }] as WinnerRecord[];
+  assert.deepEqual(
+    getEligibleParticipants(tickets, winners, false).map((p) => p.id),
+    ['b1', 'c1'],
+  );
 });

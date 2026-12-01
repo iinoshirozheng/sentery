@@ -161,16 +161,33 @@ export function getEligibleParticipants(
   winners: WinnerRecord[],
   allowRepeatWinners: boolean
 ): Participant[] {
+  const present = participants.filter((p) => !p.absent);
   if (allowRepeatWinners) {
-    return [...participants];
+    return present;
   }
-  const wonIds = new Set(winners.map((w) => w.participantId));
-  return participants.filter((p) => !wonIds.has(p.id));
+  // A win retires every ticket the person holds, not just the one that was drawn.
+  const wonTicketNos = new Set(winners.map((w) => w.ticketNo));
+  return present.filter((p) => !wonTicketNos.has(p.ticketNo));
 }
 
 /**
- * Performs an unbiased Fisher-Yates selection of unique winners for a single draw batch.
- * Safely caps count by both remaining prize quota and eligible pool size.
+ * One row per person. Each row on the list is a single lottery ticket and rows
+ * sharing a `ticketNo` belong to the same person; the first of them stands for
+ * that person wherever people, not tickets, are shown or recorded.
+ */
+export function uniqueByTicketNo(tickets: Participant[]): Participant[] {
+  const people = new Map<string, Participant>();
+  for (const ticket of tickets) {
+    if (!people.has(ticket.ticketNo)) people.set(ticket.ticketNo, ticket);
+  }
+  return [...people.values()];
+}
+
+/**
+ * Performs an unbiased Fisher-Yates shuffle of every ticket and takes the first
+ * distinct people off the top: more tickets mean a better chance, but nobody
+ * wins twice in one batch. Safely caps count by both remaining prize quota and
+ * the number of people in the pool.
  */
 export function drawWinnersFromPool(
   eligible: Participant[],
@@ -178,9 +195,10 @@ export function drawWinnersFromPool(
   remainingQuota: number,
   rng: () => number = Math.random
 ): Participant[] {
+  const people = uniqueByTicketNo(eligible);
   const actualCount = Math.max(
     0,
-    Math.min(Math.floor(requestedCount), remainingQuota, eligible.length)
+    Math.min(Math.floor(requestedCount), remainingQuota, people.length)
   );
   if (actualCount === 0) {
     return [];
@@ -196,7 +214,13 @@ export function drawWinnersFromPool(
     [pool[i], pool[j]] = [pool[j], pool[i]];
   }
 
-  return pool.slice(0, actualCount);
+  const person = new Map(people.map((p) => [p.ticketNo, p]));
+  const picked = new Set<Participant>();
+  for (const ticket of pool) {
+    picked.add(person.get(ticket.ticketNo)!);
+    if (picked.size === actualCount) break;
+  }
+  return [...picked];
 }
 
 /**
@@ -224,61 +248,46 @@ export function createWinnerRecords(
   }));
 }
 
+/** What a pasted list turned into: the tickets read, and the lines that could not be used. */
+export interface BatchParseResult {
+  participants: Participant[];
+  /** Lines left out because they carry no employee number or no name. */
+  skipped: string[];
+}
+
 /**
- * Parses multi-line participant text into Participant objects.
- * Supports:
- * - "姓名"
- * - "姓名, 部門" or "姓名\t部門"
- * - "編號, 姓名, 部門"
+ * Parses multi-line participant text, one lottery ticket per line. Every line
+ * must start with the employee number, since that is what tells people apart:
+ * - "員工編號, 姓名"
+ * - "員工編號, 姓名, 部門"
+ * Fields may be separated by commas, tabs or pipes.
  */
-export function parseBatchParticipants(
-  rawText: string,
-  existingCount: number,
-  idPrefix: string = 'imp'
-): Participant[] {
-  const lines = rawText
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
+export function parseBatchParticipants(rawText: string, idPrefix: string = 'imp'): BatchParseResult {
+  const participants: Participant[] = [];
+  const skipped: string[] = [];
 
-  const results: Participant[] = [];
-  let seq = existingCount + 1;
-
-  for (const line of lines) {
-    const parts = line
+  for (const rawLine of rawText.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const [ticketNo, name, ...rest] = line
       .split(/[,，\t|]+/)
       .map((s) => s.trim())
       .filter((s) => s.length > 0);
 
-    if (parts.length === 0) continue;
-
-    let ticketNo = `VIP-${String(seq).padStart(3, '0')}`;
-    let name = '';
-    let department = '盛典貴賓';
-
-    if (parts.length === 1) {
-      name = parts[0];
-    } else if (parts.length === 2) {
-      name = parts[0];
-      department = parts[1];
-    } else {
-      ticketNo = parts[0];
-      name = parts[1];
-      department = parts.slice(2).join(' ');
+    if (!ticketNo || !name) {
+      skipped.push(line);
+      continue;
     }
 
-    if (!name) continue;
-
-    results.push({
-      id: `${idPrefix}-${seq}-${Math.random().toString(36).slice(2, 7)}`,
+    participants.push({
+      id: `${idPrefix}-${participants.length + 1}-${Math.random().toString(36).slice(2, 7)}`,
       ticketNo,
       name,
-      department,
+      department: rest.join(' ') || '盛典貴賓',
     });
-    seq += 1;
   }
 
-  return results;
+  return { participants, skipped };
 }
 
 /**
@@ -297,10 +306,11 @@ export function exportWinnersToCsv(winners: WinnerRecord[]): string {
     '序號',
     '獎項等級',
     '獎品名稱',
-    '貴賓編號',
+    '員工編號',
     '中獎人',
     '所屬部門',
     '開獎時間',
+    '領獎時間',
   ];
   const rows = winners.map((w, index) => [
     String(index + 1),
@@ -310,6 +320,7 @@ export function exportWinnersToCsv(winners: WinnerRecord[]): string {
     w.participantName,
     w.department,
     formatDrawTimestamp(w.drawnAt),
+    w.claimedAt ? formatDrawTimestamp(w.claimedAt) : '未領獎',
   ]);
 
   const csvLines = [headers, ...rows].map((row) =>
