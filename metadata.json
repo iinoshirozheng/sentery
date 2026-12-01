@@ -1,0 +1,6 @@
+{
+  "name": "金殿盛典 · 奢華抽獎系統",
+  "description": "專為年度盛會、尾牙晚宴與頒獎典禮打造的劇院級奢華互動抽獎殿堂，提供皇家金輪、星輝轉軸與星雲抽籤三種華麗開獎舞台與即時煙火音效。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
