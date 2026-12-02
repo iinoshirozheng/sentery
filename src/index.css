@@ -154,6 +154,51 @@
   filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.85));
 }
 
+/* Revealed winners: HTML over the 3D stage, set at the screen's own resolution */
+.stage-winner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.05;
+  white-space: nowrap;
+  font-family: "Zen Maru Gothic", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  font-weight: 700;
+  color: #fff3cf;
+  /* An outline, not a plate: the constellation lines stay visible between the names. */
+  -webkit-text-stroke: 0.27em rgba(6, 12, 32, 0.92);
+  paint-order: stroke fill;
+  pointer-events: none;
+}
+
+.stage-winner-no {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 0.65em;
+  color: #f2cb6b;
+  -webkit-text-stroke-width: 0.23em;
+}
+
+.stage-winners.is-live .stage-winner {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+/* Marked as not present: faded to a cold red, out of the line-up */
+.stage-winner[aria-pressed="true"] {
+  color: #f0675c;
+  opacity: 0.55;
+}
+
+.stage-winner[aria-pressed="true"] .stage-winner-no {
+  color: inherit;
+}
+
+.stage-winner:focus-visible {
+  outline: 2px solid #ffe07d;
+  outline-offset: 0.15em;
+  border-radius: 0.3em;
+}
+
 /* Shown on entering the immersive stage, then gone: no 2D UI stays on screen */
 .immersive-hint {
   pointer-events: none;

@@ -27,6 +27,7 @@ import { HearthFire } from './fire';
 import { PlaqueLabel } from './plaqueLabel';
 import { NameTags } from './nameTags';
 import { SkyConstellation, StarGraph, createStarTexture } from './stars';
+import { WinnerLabels } from './winnerLabels';
 
 /** Built by `npm run build:assets` from blender/build_snowglobe.py. */
 const MODEL_URL = `${import.meta.env.BASE_URL}models/snowglobe.glb`;
@@ -80,6 +81,8 @@ export interface StageEvents {
   onTick(energy: number): void;
   /** The draw has finished and the winners are locked in. */
   onComplete(): void;
+  /** A revealed winner's name was clicked, by person id. */
+  onWinnerToggle(id: string): void;
 }
 
 type Phase = 'idle' | 'draw' | 'reveal';
@@ -129,6 +132,7 @@ export class SnowglobeScene {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(30, DESIGN_ASPECT, 0.1, 60);
   private readonly tags: NameTags;
+  private readonly labels: WinnerLabels;
   private readonly snow: THREE.Points;
   private readonly snowSeeds: Float32Array;
   private readonly shockwave: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
@@ -155,7 +159,6 @@ export class SnowglobeScene {
 
   private roster: StagePerson[] = [];
   private rosterKey = '';
-  private tagsShowIds = false;
   private pendingRoster: StagePerson[] | null = null;
   /** Roster slot -> index in the reveal grid. */
   private winnerSlots = new Map<number, number>();
@@ -194,8 +197,10 @@ export class SnowglobeScene {
   private buttonPress = 0;
   private disposed = false;
 
+  /** `labelLayer` sits over the canvas and holds the revealed winners' names as HTML. */
   constructor(
     canvas: HTMLCanvasElement,
+    labelLayer: HTMLElement,
     private readonly events: StageEvents,
     private readonly reducedMotion: boolean,
   ) {
@@ -236,6 +241,7 @@ export class SnowglobeScene {
     this.snowSeeds = this.snow.userData.seeds as Float32Array;
     this.shockwave = this.createShockwave();
     this.tags = new NameTags(MAX_DISPLAYED, this.renderer.capabilities.getMaxAnisotropy());
+    this.labels = new WinnerLabels(labelLayer, (id) => this.events.onWinnerToggle(id));
     const starTexture = createStarTexture();
     const maxLinks = (MAX_DISPLAYED * (MAX_DISPLAYED - 1)) / 2 + MAX_DISPLAYED;
     this.graph = new StarGraph(MAX_DISPLAYED, maxLinks, starTexture);
@@ -312,30 +318,14 @@ export class SnowglobeScene {
     this.absentIds = ids;
   }
 
-  /** The revealed winner under a viewport point (CSS pixels), by person id. */
-  hitWinner(clientX: number, clientY: number): string | null {
-    if (this.phase !== 'reveal') return null;
-    this.aim(clientX, clientY);
-    for (const slot of this.winnerSlots.keys()) {
-      if (this.raycaster.intersectObject(this.tags.tags[slot], false).length > 0) {
-        return this.roster[slot].id;
-      }
-    }
-    return null;
-  }
-
-  private aim(clientX: number, clientY: number): void {
+  /** What a viewport point (CSS pixels) lands on: the draw plaque, the rest of the globe, or neither. */
+  hitTest(clientX: number, clientY: number): StageHit {
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.pointer.set(
       ((clientX - rect.left) / rect.width) * 2 - 1,
       1 - ((clientY - rect.top) / rect.height) * 2,
     );
     this.raycaster.setFromCamera(this.pointer, this.camera);
-  }
-
-  /** What a viewport point (CSS pixels) lands on: the draw plaque, the rest of the globe, or neither. */
-  hitTest(clientX: number, clientY: number): StageHit {
-    this.aim(clientX, clientY);
     const { ray } = this.raycaster;
     if (ray.intersectsBox(this.plaqueHit)) return 'plaque';
     const onGlobe =
@@ -358,6 +348,7 @@ export class SnowglobeScene {
     this.renderer.setSize(width, height, false);
     this.composer.setPixelRatio(ratio);
     this.composer.setSize(width, height);
+    this.labels.setSize(width, height);
     this.camera.aspect = width / height;
     this.camera.setViewOffset(width, height, insetRight / 2, 0, width, height);
     this.fit = Math.max(1, DESIGN_ASPECT / ((width - insetRight) / height));
@@ -379,6 +370,7 @@ export class SnowglobeScene {
       }
     });
     this.tags.dispose();
+    this.labels.dispose();
     this.scene.environment?.dispose();
     this.composer.dispose();
     this.renderer.dispose();
@@ -571,22 +563,13 @@ export class SnowglobeScene {
 
     this.roster = roster;
     const key = roster.map((p) => `${p.id}:${p.name}`).join('|');
-    if (key !== this.rosterKey || this.tagsShowIds) {
+    if (key !== this.rosterKey) {
       this.rosterKey = key;
-      this.tagsShowIds = false;
-      this.tags.setLabels(roster.map((p) => ({ name: p.name })));
+      this.tags.setNames(roster.map((p) => p.name));
     }
-  }
-
-  /** Winners gain their employee number as they leave the crowd — not before, which would give them away. */
-  private showWinnerIds(): void {
-    this.tagsShowIds = true;
-    this.tags.setLabels(
-      this.roster.map((p, slot) => ({
-        name: p.name,
-        caption: this.winnerSlots.has(slot) ? p.ticketNo : undefined,
-      })),
-    );
+    // Employee numbers live only on these labels, which appear as a winner
+    // leaves the crowd — not before, which would give them away.
+    this.labels.setWinners(roster.filter((p) => winnerIds.has(p.id)));
   }
 
   // ---------------------------------------------------------- frame loop
@@ -618,6 +601,7 @@ export class SnowglobeScene {
     this.bloom.strength = 0.4 + this.energy * 0.3 - this.converge * 0.2;
     this.keyLight.intensity = KEY_INTENSITY * (1 - 0.6 * this.converge);
     this.composer.render(dt);
+    this.labels.render(this.camera, this.phase === 'reveal');
   };
 
   /** Trades sharpness for smoothness on hardware that cannot keep up. */
@@ -638,7 +622,6 @@ export class SnowglobeScene {
       const sample = sampleDraw(t);
       this.energy = sample.energy;
       this.converge = sample.converge;
-      if (!this.tagsShowIds && sample.converge > 0) this.showWinnerIds();
       if (t < 0.93 && now - this.lastTick > tickIntervalMs(sample.energy)) {
         this.lastTick = now;
         this.events.onTick(sample.energy);
@@ -690,7 +673,7 @@ export class SnowglobeScene {
     const size = tagScale(count);
     graph.setScale(THREE.MathUtils.lerp(size, Math.min(1, layout.scale), converge));
     // Everyone who did not win fades back while the winners take the stage.
-    this.tags.idleMaterial.opacity = 1 - 0.92 * converge;
+    this.tags.material.opacity = 1 - 0.92 * converge;
     graph.begin();
     let inVortex = 0;
 
@@ -716,11 +699,14 @@ export class SnowglobeScene {
           THREE.MathUtils.lerp(y - TAG_DROP * size, this.revealAnchor.y + gy, travel),
           THREE.MathUtils.lerp(z, this.revealAnchor.z, travel),
         );
-        tag.scale.setScalar(THREE.MathUtils.lerp(size, layout.scale, travel));
-        tag.material = this.absentIds.has(this.roster[slot].id)
-          ? this.tags.absentMaterial
-          : this.tags.winnerMaterial;
-        tag.renderOrder = 20;
+        // Out of the crowd a winner is an HTML label: sharp at any render resolution.
+        tag.visible = false;
+        this.labels.place(
+          revealIndex!,
+          tag.position,
+          THREE.MathUtils.lerp(size, layout.scale, travel),
+          this.absentIds.has(this.roster[slot].id),
+        );
         const rise = THREE.MathUtils.lerp(TAG_DROP * size, WINNER_STAR_RISE * layout.scale, travel);
         winnerStars.set([tag.position.x, tag.position.y + rise, tag.position.z], revealIndex! * 3);
         const glow = 1 + travel;
@@ -735,8 +721,8 @@ export class SnowglobeScene {
       } else {
         tag.position.set(x, y - TAG_DROP * size, z);
         tag.scale.setScalar(size);
-        tag.material = this.tags.idleMaterial;
-        tag.renderOrder = 0;
+        tag.visible = true;
+        if (revealIndex !== undefined) this.labels.hide(revealIndex);
         vortexStars.set([x, y, z], inVortex++ * 3);
         const tint = STAR_TINTS[slot % STAR_TINTS.length];
         const twinkle = (0.75 + 0.25 * Math.sin(now * 0.003 + slot * 1.9)) * dim;

@@ -51,15 +51,17 @@ export function SnowglobeStage({
   onSpinComplete,
 }: SnowglobeStageProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const labelsRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<SnowglobeScene | null>(null);
   const [status, setStatus] = useState<StageStatus>('loading');
-  const [hover, setHover] = useState<StageHit | 'winner'>(null);
+  const [hover, setHover] = useState<StageHit>(null);
 
   // The scene outlives renders; it reads the latest props through this ref.
   const latest = useRef({
     eligibleParticipants,
     targetWinners,
     onSpinComplete,
+    onWinnerToggle,
     insetRight,
     immersive,
     buttonLabel,
@@ -68,6 +70,7 @@ export function SnowglobeStage({
     eligibleParticipants,
     targetWinners,
     onSpinComplete,
+    onWinnerToggle,
     insetRight,
     immersive,
     buttonLabel,
@@ -75,12 +78,14 @@ export function SnowglobeStage({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    const labels = labelsRef.current;
+    if (!canvas || !labels) return;
 
     let scene: SnowglobeScene;
     try {
       scene = new SnowglobeScene(
         canvas,
+        labels,
         {
           onReady: () => setStatus('ready'),
           onError: (error) => {
@@ -92,6 +97,7 @@ export function SnowglobeStage({
             soundEngine.playReelLock(2);
             latest.current.onSpinComplete();
           },
+          onWinnerToggle: (id) => latest.current.onWinnerToggle(id),
         },
         prefersReducedMotion(),
       );
@@ -191,18 +197,11 @@ export function SnowglobeStage({
         onPointerMove={(e) => {
           const scene = sceneRef.current;
           if (!scene) return;
-          setHover(
-            scene.hitWinner(e.clientX, e.clientY) ? 'winner' : scene.hitTest(e.clientX, e.clientY),
-          );
+          setHover(scene.hitTest(e.clientX, e.clientY));
         }}
         onClick={(e) => {
           const scene = sceneRef.current;
           if (!scene) return;
-          const winner = scene.hitWinner(e.clientX, e.clientY);
-          if (winner) {
-            onWinnerToggle(winner);
-            return;
-          }
           const hit = scene.hitTest(e.clientX, e.clientY);
           if (!immersive) {
             if (hit) onGlobeSelect();
@@ -217,11 +216,13 @@ export function SnowglobeStage({
         className={`block h-full w-full select-none focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-[#FFE07D] ${
           isSpinning
             ? 'cursor-wait'
-            : (immersive ? hover === 'plaque' || hover === 'winner' : hover)
+            : (immersive ? hover === 'plaque' : hover)
               ? 'cursor-pointer'
               : 'cursor-default'
         }`}
       />
+      {/* Revealed winners' names as HTML, kept sharp whatever the 3D render resolution */}
+      <div ref={labelsRef} className="stage-winners pointer-events-none absolute inset-0" />
       {status !== 'ready' && (
         <p
           role="status"
