@@ -29,9 +29,5 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
-      - name: Create the Pages project on first deploy
-        run: |
-          npx wrangler@4 pages project list | grep -qw "$PROJECT_NAME" ||
-            npx wrangler@4 pages project create "$PROJECT_NAME" --production-branch=main
       - name: Deploy
         run: npx wrangler@4 pages deploy dist --project-name="$PROJECT_NAME" --branch=main
